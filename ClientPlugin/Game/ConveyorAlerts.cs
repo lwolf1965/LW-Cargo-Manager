@@ -50,7 +50,7 @@ internal static class ConveyorAlerts
         {
             if (!store.Info.IsOutput || store.BlockEntity == null || blockIds.ContainsKey(store.BlockEntity)) continue;
             var tags = store.Info.Tags;
-            if (tags.Lock || !(tags.HasAnyStorageTag || tags.Unload || tags.UnloadAll || tags.MakeAmmo)) continue;
+            if (tags.Held || !(tags.HasAnyStorageTag || tags.Unload || tags.UnloadAll || tags.MakeAmmo)) continue;
             blockIds[store.BlockEntity] = blocks.Count;
             blocks.Add((blocks.Count, store.Name, store));
         }

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.RegularExpressions;
 
 namespace ClientPlugin.Policy;
@@ -57,6 +58,15 @@ public sealed class BlockTags
     public IReadOnlyList<ItemTag> Items { get; init; } = Array.Empty<ItemTag>();
     /// <summary>LCD views, in name order. The first one is used for the block's first text surface.</summary>
     public IReadOnlyList<LcdView> LcdViews { get; init; } = Array.Empty<LcdView>();
+    /// <summary>
+    /// Bracket words the plugin does not understand: "[Main]", "[Oer]", "[Ore Main]". A block with any of them
+    /// is held (left untouched, like [Lock]) and reported, so a typo never empties a container.
+    /// Item tags are only known to be unknown once the game's item list is checked (<see cref="TagParser.WithItemCheck"/>).
+    /// </summary>
+    public IReadOnlyList<string> Unknown { get; init; } = Array.Empty<string>();
+
+    /// <summary>Nothing moves in or out: [Lock], or an unknown tag (fail closed).</summary>
+    public bool Held => Lock || Unknown.Count > 0;
 
     public bool HasAnyCategory => Categories.Count > 0;
     public bool HasAnyItemTag => Items.Count > 0;
@@ -104,7 +114,8 @@ public sealed class BlockTags
 /// <summary>
 /// Parses tags from block names. Case-insensitive, one tag per bracket, optional modifier:
 /// "Cargo 3 [Ore P1] [NoTidy]", "Dock A [Unload]", "Dock B [unload all]".
-/// Any other bracket text is an item tag ([Si], [Iron Ore P1]); one that matches no item does nothing.
+/// Any other bracket text is an item tag ([Si], [Iron Ore P1]). Bracket text that is no tag, and an item tag that
+/// matches no item in the game, is unknown: the block is held and reported (fail closed).
 /// </summary>
 public static class TagParser
 {
@@ -146,14 +157,24 @@ public static class TagParser
         var lcdViews = new List<LcdView>();
         var screens = new List<LcdView>();
         var items = new List<ItemTag>();
+        var unknown = new List<string>();
 
         foreach (Match bracket in AnyBracketRx.Matches(name))
         {
             // Short screen form for LCDs: [Ore], [Parts 54], [Parts 2 54]. Still parsed as a category below.
             var shortScreen = ShortScreenRx.Match(bracket.Value);
+            var isScreen = false;
             if (shortScreen.Success && !Is(shortScreen.Groups[1].Value, "Cargo")
                 && TryCargoView(shortScreen.Groups[1].Value, shortScreen.Groups[2], shortScreen.Groups[3], out var shortView))
+            {
                 screens.Add(shortView);
+                isScreen = true;
+            }
+            // Not a tag at all: report it, unless it is a screen form ([Parts 2 54]) or the Russian [NoSort].
+            void Unknown()
+            {
+                if (!isScreen && !IsRussianNoSort(bracket.Value)) unknown.Add(Inner(bracket.Value));
+            }
 
             var status = StatusRx.Match(bracket.Value);
             if (status.Success)
@@ -184,13 +205,16 @@ public static class TagParser
                     lcdViews.Add(cargoView);
                     screens.Add(cargoView);
                 }
+                else Unknown(); // [Cargo Oer]
                 continue;
             }
 
             var m = TagRx.Match(bracket.Value);
             if (!m.Success || m.Length != bracket.Length)
             {
-                if (TryItemTag(bracket.Value, defaultPriority, out var itemTag)) items.Add(itemTag);
+                var result = TryItemTag(bracket.Value, defaultPriority, out var itemTag);
+                if (result == ItemTagResult.Item) items.Add(itemTag);
+                else if (result == ItemTagResult.Invalid) Unknown();
                 continue;
             }
             var word = m.Groups[1].Value;
@@ -202,6 +226,7 @@ public static class TagParser
                 else if (Is(modifier, "Alerts") || Is(modifier, "Alert")) lcdViews.Add(new LcdView(LcdViewKind.Alerts, Category.None));
                 else if (Is(modifier, "Ruler")) lcdViews.Add(new LcdView(LcdViewKind.Ruler, Category.None));
                 else if (CategoryWords.TryGetValue(modifier, out var lcdCategory)) lcdViews.Add(new LcdView(LcdViewKind.Category, lcdCategory));
+                else Unknown();
                 continue;
             }
 
@@ -215,6 +240,7 @@ public static class TagParser
             {
                 if (modifier == null) unload = true;
                 else if (Is(modifier, "All")) { unload = true; unloadAll = true; }
+                else Unknown(); // [Unload Al]
                 continue;
             }
 
@@ -229,7 +255,10 @@ public static class TagParser
             {
                 var groupPriority = defaultPriority;
                 if (modifier != null && !TryParsePriority(modifier, out groupPriority))
+                {
+                    Unknown();
                     continue;
+                }
                 foreach (var member in group.Categories)
                     categories.Add(new CategoryTag(member, groupPriority, group.Label));
                 continue;
@@ -239,19 +268,25 @@ public static class TagParser
             {
                 var priority = defaultPriority;
                 if (modifier != null && !TryParsePriority(modifier, out priority))
-                    continue; // "[Ore Main]" is not a valid tag
+                {
+                    Unknown(); // "[Ore Main]" is not a valid tag
+                    continue;
+                }
                 categories.Add(new CategoryTag(category, priority));
                 continue;
             }
 
-            if (TryItemTag(bracket.Value, defaultPriority, out var item)) items.Add(item);
+            var itemResult = TryItemTag(bracket.Value, defaultPriority, out var item);
+            if (itemResult == ItemTagResult.Item) items.Add(item);
+            else if (itemResult == ItemTagResult.Invalid) Unknown();
         }
 
         // Russian alias for [NoSort] used by other sorters
-        if (name.IndexOf("[Не сортировать]", StringComparison.OrdinalIgnoreCase) >= 0)
+        if (name.IndexOf(RussianNoSort, StringComparison.OrdinalIgnoreCase) >= 0)
             locked = true;
 
-        if (!unload && !noUnload && !locked && !noTidy && !makeAmmo && categories.Count == 0 && lcdViews.Count == 0 && items.Count == 0 && screens.Count == 0)
+        if (!unload && !noUnload && !locked && !noTidy && !makeAmmo && categories.Count == 0 && lcdViews.Count == 0
+            && items.Count == 0 && screens.Count == 0 && unknown.Count == 0)
             return BlockTags.Empty;
 
         return new BlockTags
@@ -266,6 +301,59 @@ public static class TagParser
             Items = items,
             LcdViews = lcdViews,
             ScreenViews = screens,
+            Unknown = unknown,
+        };
+    }
+
+    /// <summary>Alert line for a held block: "Box 3: unknown tag [Oer], left untouched".</summary>
+    public static string UnknownAlert(string blockName, IReadOnlyList<string> unknown)
+    {
+        var name = StripTags(blockName, "Block");
+        var list = string.Join(" ", unknown.Select(u => "[" + u + "]"));
+        return unknown.Count == 1
+            ? $"{name}: unknown tag {list}, left untouched"
+            : $"{name}: unknown tags {list}, left untouched";
+    }
+
+    private const string RussianNoSort = "[Не сортировать]";
+
+    private static bool IsRussianNoSort(string bracket) => bracket.Equals(RussianNoSort, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>"[ Oer ]" → "Oer": the bracket text as the player wrote it, for the report.</summary>
+    private static string Inner(string bracket) => bracket.Trim('[', ']').Trim();
+
+    /// <summary>
+    /// Adds the item tags that match no item in <paramref name="knownItems"/> (every item the game knows, mods included)
+    /// to <see cref="BlockTags.Unknown"/>. An empty item list means the game list could not be read: then nothing changes,
+    /// so a failed read never holds every tagged container.
+    /// </summary>
+    public static BlockTags WithItemCheck(BlockTags tags, IReadOnlyCollection<ItemKey> knownItems)
+    {
+        if (tags.Items.Count == 0 || knownItems == null || knownItems.Count == 0) return tags;
+        List<string> missing = null;
+        foreach (var tag in tags.Items)
+        {
+            var found = false;
+            foreach (var item in knownItems)
+                if (ItemMatch.Matches(tag.Text, item)) { found = true; break; }
+            if (found) continue;
+            missing ??= new List<string>(tags.Unknown);
+            missing.Add(tag.Priority == DefaultPriority ? tag.Text : $"{tag.Text} P{tag.Priority}");
+        }
+        if (missing == null) return tags;
+        return new BlockTags
+        {
+            Unload = tags.Unload,
+            UnloadAll = tags.UnloadAll,
+            NoUnload = tags.NoUnload,
+            Lock = tags.Lock,
+            NoTidy = tags.NoTidy,
+            MakeAmmo = tags.MakeAmmo,
+            Categories = tags.Categories,
+            Items = tags.Items,
+            LcdViews = tags.LcdViews,
+            ScreenViews = tags.ScreenViews,
+            Unknown = missing,
         };
     }
 
@@ -327,28 +415,48 @@ public static class TagParser
 
     public static bool TryCategoryWord(string word, out Category category) => CategoryWords.TryGetValue(word, out category);
 
+    /// <summary>
+    /// First words of tags that belong to other plugins: known, never items, never unknown. Whole word only:
+    /// "[Camera]" is still an item tag.
+    /// CAM: LW Camera Plugin ("Dock [Unload All] [CAM]"). Without this, [CAM] on a connector would be an item tag,
+    /// which makes the connector a sort destination and switches the sorter on for its grid.
+    /// NoMake: LW Build Planner ("Assembler [NoMake]": crafter reserved for the player). Its output is still collected.
+    /// </summary>
+    private static readonly HashSet<string> OtherPluginWords = new(StringComparer.OrdinalIgnoreCase) { "CAM", "NoMake" };
+
+    private enum ItemTagResult
+    {
+        /// <summary>A valid item tag ([Si], [Iron Ore P1]).</summary>
+        Item,
+        /// <summary>A known word that is no item: a screen word ([Skip]) or another plugin's tag ([CAM]).</summary>
+        Known,
+        /// <summary>No tag at all: "[Ore Main]", "[Lock now]", "[#1]".</summary>
+        Invalid,
+    }
+
     private static readonly Regex ItemTagRx = new(
         @"^\[\s*([A-Za-z][A-Za-z0-9\- ]*?)(?:\s+([Pp][1-9]))?\s*\]$", RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     /// <summary>[Si], [Iron Ore], [Heavy-duty Plate P2]. Latin letters, digits, '-' and spaces only.</summary>
-    private static bool TryItemTag(string bracket, int defaultPriority, out ItemTag tag)
+    private static ItemTagResult TryItemTag(string bracket, int defaultPriority, out ItemTag tag)
     {
         tag = default;
         var m = ItemTagRx.Match(bracket);
-        if (!m.Success) return false;
+        if (!m.Success) return ItemTagResult.Invalid;
         var text = m.Groups[1].Value.Trim();
-        if (text.Length == 0) return false;
+        if (text.Length == 0) return ItemTagResult.Invalid;
         // Words that are tags on their own are never items.
         foreach (var exact in new[] { "Skip", "Ruler", "Alerts", "Alert", "Power", "Damage", "Turrets", "Turret" })
-            if (text.Equals(exact, StringComparison.OrdinalIgnoreCase)) return false; // screen words, not items
+            if (text.Equals(exact, StringComparison.OrdinalIgnoreCase)) return ItemTagResult.Known; // screen words, not items
         foreach (var reserved in new[] { "Cargo", "Unload", "NoUnload", "Lock", "NoSort", "NoTidy", "Make Ammo" })
-            if (text.StartsWith(reserved, StringComparison.OrdinalIgnoreCase)) return false;
+            if (text.StartsWith(reserved, StringComparison.OrdinalIgnoreCase)) return ItemTagResult.Invalid; // "[Lock now]"
         var first = text.Split(' ')[0];
-        if (CategoryWords.ContainsKey(first) || Groups.ContainsKey(first)) return false; // "[Ore Main]" stays invalid
+        if (OtherPluginWords.Contains(first)) return ItemTagResult.Known; // "[CAM]", "[CAM 2]" belong to another plugin
+        if (CategoryWords.ContainsKey(first) || Groups.ContainsKey(first)) return ItemTagResult.Invalid; // "[Ore Main]"
         var priority = defaultPriority;
         if (m.Groups[2].Success) priority = m.Groups[2].Value[1] - '0';
         tag = new ItemTag(text, priority);
-        return true;
+        return ItemTagResult.Item;
     }
 
     private static bool TryParsePriority(string modifier, out int priority)

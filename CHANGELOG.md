@@ -14,6 +14,12 @@ Version numbers are STAGE.FEATURE.FIX.BUILD. The stage follows the game: 0.1 = g
   (`[Ore P2] [Si]`) keeps its item; before, tidy pushed it to a better `[Ore]` container and sorting brought it back.
 - **A missing conveyor path is no longer reported as full storage.** The dock line on `[Cargo]` screens now says
   `no conveyor path`, and the "storage full" alert only appears when storage really is full.
+- **A typo in a tag no longer empties a container.** A word in brackets the plugin doesn't know (`[Main]`, `[Oer]`,
+  `[Ore Main]`, an item name that no item in the game has) now leaves the container untouched, like `[Lock]`, and the
+  `[Alerts]` screen and the log name the block and the tag. Before, such a container was emptied like an untagged one.
+  Thanks to a Reddit comment for the idea.
+- **Tags of the other LW plugins are known.** `[CAM]` (LW Camera Plugin) and `[NoMake]` (LW Build Planner) are not
+  item tags and not unknown, so `Dock [Unload All] [CAM]` works with both plugins.
 - **World reload cleanup.** The rate history ("Show rates per minute") and the conveyor check's log keys are now
   cleared when a world loads, like the other caches. Removed a cleanup branch that the game never reached.
 

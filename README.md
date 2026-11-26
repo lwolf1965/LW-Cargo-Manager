@@ -81,7 +81,8 @@ When all tagged containers are full, empty untagged containers are used as overf
 ### Item tags
 
 Any other word in brackets means a single item. Item tags beat category tags, so Silicon in an `[Ore]` box moves
-to a `[Si]` box while it has room.
+to a `[Si]` box while it has room. `[CAM]` is not an item: it belongs to LW Camera Plugin, so `Dock [Unload All] [CAM]`
+works with both plugins.
 
 | Tag | Collects |
 |---|---|
@@ -93,7 +94,8 @@ to a `[Si]` box while it has room.
 Element symbols work: Fe, Ni, Si, Co, Mg, Ag, Au, Pt, U, Cu.
 Names are the ones shown on the `[Cargo …]` LCD screens.
 
-> A container with an unknown word like `Cargo [Main]` matches no item, so it is emptied like an untagged box.
+> A container with an unknown word like `Cargo [Main]` or a typo like `[Oer]` is left alone (nothing in or out) and
+> reported on `[Alerts]` and in the log.
 
 ### Weapon ammo
 

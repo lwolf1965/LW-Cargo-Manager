@@ -29,7 +29,7 @@ internal static class TidyJob
 
             if (config.TidyMergeExperimental && !config.DryRun)
                 foreach (var store in grid.Stores)
-                    if (!budget.Exhausted && store.Info.Role == BlockRole.Storage && !store.Info.Tags.Lock && !store.Info.Tags.NoTidy)
+                    if (!budget.Exhausted && store.Info.Role == BlockRole.Storage && !store.Info.Tags.Held && !store.Info.Tags.NoTidy)
                         Merge(store, budget);
         }
     }
@@ -40,7 +40,7 @@ internal static class TidyJob
         foreach (var category in categories)
         {
             var ranked = grid.Stores
-                .Where(s => s.Info.Role == BlockRole.Storage && !s.Info.Tags.Lock && !s.Info.Tags.NoTidy && s.Info.Tags.Accepts(category))
+                .Where(s => s.Info.Role == BlockRole.Storage && !s.Info.Tags.Held && !s.Info.Tags.NoTidy && s.Info.Tags.Accepts(category))
                 .OrderBy(s => s.Info.Tags.PriorityFor(category))
                 .ThenByDescending(s => s.Info.MaxMass)
                 .ThenBy(s => s.Info.Id)

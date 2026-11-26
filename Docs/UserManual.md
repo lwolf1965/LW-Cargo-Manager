@@ -228,8 +228,10 @@ Items you placed by hand stay for the **grace delay** (60 s). Items already in a
 
 Element symbols: Fe, Ni, Si, Co, Mg, Ag, Au, Pt, U, Cu. Item names are the ones on the LCD screens.
 
-> A word the plugin doesn't know, like `Cargo [Main]`, matches **no item**, so that container is emptied like an
-> untagged one. Use `[Lock]` to keep a container as it is.
+> **Unknown tags are safe.** A word the plugin doesn't know, like `Cargo [Main]` or a typo like `[Oer]`, makes the
+> plugin **leave that container alone**: nothing goes in or out. The `[Alerts]` screen and the log name the block
+> and the tag, so you can fix the name. Item tags are checked against every item in the game, mods included.
+> Tags of LW Camera Plugin (`[CAM]`) and LW Build Planner (`[NoMake]`) are known and ignored.
 
 ### Tidy
 - **Consolidate** (on): items move up to the same-tag container with the best priority (P1 before P5) until it is
@@ -546,7 +548,8 @@ open, so the plugin waits until you close it.
 | Nothing moves at all | **Enabled** on and **Dry run** off? Does the grid have a tagged container? Restarted the game after installing? |
 | One container gets nothing | Put up an `[Alerts]` LCD: is it listed as `no conveyor link`? Is the tag spelled right (`[Ore]`, not `[Ores ]`)? |
 | An item stays where it is | The log says `sort: no destination for <item>`. Add a container with that tag, or `[Misc]`. |
-| A container is being emptied | It has no tag or an unknown word in brackets. Tag it, or use `[Lock]`. |
+| A container is being emptied | It has no tag. Tag it, or use `[Lock]`. |
+| `[Alerts]`: "unknown tag ..., left untouched" | A word in brackets the plugin doesn't know (often a typo). Fix the name. |
 | Ship doesn't unload | The connector must be **locked**, and the connector on the **receiving** side (station, or the ship that should get the items) must be named `[Unload]`. Renaming while docked works. The game log has a `Dock …` line that says which side receives, or why nothing happens. |
 | Item I put in moved away | The grace delay (60 s) ended. Use `[Lock]` on personal boxes. |
 | LCD columns don't line up | Set **RobotoMono** once on any LCD; the plugin copies it. |

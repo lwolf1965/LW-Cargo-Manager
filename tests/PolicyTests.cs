@@ -508,6 +508,17 @@ public static class ItemTagTests
         Assert.True(TagParser.Parse("[Не сортировать]").Items.Count == 0, "non-latin never an item");
     }
 
+    public static void OtherPluginTagsAreNotItems()
+    {
+        var dock = TagParser.Parse("Dock [Unload All] [CAM]");
+        Assert.True(dock.UnloadAll, "the cargo tag still works");
+        Assert.Equal(0, dock.Items.Count, "[CAM] is not an item tag");
+        Assert.False(dock.HasAnyStorageTag, "the connector does not become a sort destination");
+        Assert.Equal(0, TagParser.Parse("Dock [CAM 2]").Items.Count, "with a number");
+        Assert.True(ReferenceEquals(BlockTags.Empty, TagParser.Parse("Connector [cam]")), "camera tag alone = no cargo tags");
+        Assert.Equal(1, TagParser.Parse("Box [Camera]").Items.Count, "whole word only");
+    }
+
     public static void Matching()
     {
         Assert.True(ItemMatch.Matches("Si", Silicon));
@@ -558,6 +569,75 @@ public static class ItemTagTests
         Assert.Equal("Si", rows[1].Label);
         Assert.Equal("Untagged", rows[2].Label);
         Assert.Equal(1, rows[2].Containers);
+    }
+}
+
+public static class UnknownTagTests
+{
+    private static readonly ItemKey[] GameItems =
+    {
+        new(Category.Ore, "Silicon Ore"), new(Category.Parts, "Silicon Wafer"), new(Category.Ore, "Iron Ore"),
+        new(Category.Parts, "Steel Plate"), new(Category.Ice, "Ice"),
+    };
+
+    private static BlockTags Checked(string name) => TagParser.WithItemCheck(TagParser.Parse(name), GameItems);
+
+    public static void TyposAreUnknownAndHeld()
+    {
+        Assert.Equal("Main", string.Join(",", Checked("Cargo [Main]").Unknown), "a word that is no item");
+        Assert.True(Checked("Cargo [Main]").Held, "held, not emptied");
+        Assert.Equal("Oer", string.Join(",", Checked("Box [Oer]").Unknown), "typo of [Ore]");
+        Assert.Equal("Ore Main", string.Join(",", TagParser.Parse("Box [Ore Main]").Unknown), "valid word, junk after it");
+        Assert.Equal("Unload Al", string.Join(",", TagParser.Parse("Dock [Unload Al]").Unknown), "typo of [Unload All]");
+        Assert.Equal("Cargo Oer", string.Join(",", TagParser.Parse("LCD [Cargo Oer]").Unknown), "unknown screen");
+        Assert.Equal("Lock now", string.Join(",", TagParser.Parse("Box [Lock now]").Unknown), "junk after a reserved word");
+        Assert.Equal("#1", string.Join(",", TagParser.Parse("Box [#1]").Unknown), "no letters at all");
+        Assert.True(TagParser.Parse("Box [Ore Main]").Held, "an invalid tag alone still holds the block");
+    }
+
+    public static void KnownTagsAreNotReported()
+    {
+        foreach (var name in new[]
+        {
+            "Box [Ore P1] [NoTidy]", "Box [Si]", "Box [Si Ore]", "Box [Iron Ore P2]", "Box [Steel Plate]", "Box [Fe]",
+            "Box [Player]", "Box [Lock]", "Box [NoSort]", "Dock [Unload All] [CAM]", "Dock [CAM 2]", "Assembler [NoMake]",
+            "LCD [Cargo Parts 2 54]", "LCD [Parts 2 54]", "LCD [Skip] [Power Users]", "Gearforge [Make Ammo]",
+            "Box [Не сортировать]", "Base Cargo 2",
+        })
+        {
+            var tags = Checked(name);
+            Assert.Equal(0, tags.Unknown.Count, name + ": " + string.Join(",", tags.Unknown));
+        }
+        Assert.True(Checked("Box [Не сортировать]").Held, "the Russian [NoSort] still locks");
+        Assert.False(Checked("Assembler [NoMake]").Held, "a reserved crafter's output is still collected");
+    }
+
+    public static void ItemCheckNeedsTheGameList()
+    {
+        var tags = TagParser.Parse("Cargo [Main]");
+        Assert.True(ReferenceEquals(tags, TagParser.WithItemCheck(tags, System.Array.Empty<ItemKey>())),
+            "no item list (read failed): nothing changes");
+        Assert.Equal("Main P1", string.Join(",", Checked("Box [Main P1]").Unknown), "priority kept in the report");
+        Assert.Equal("Main", string.Join(",", Checked("Box [Si] [Main]").Unknown), "only the bad tag is reported");
+    }
+
+    public static void HeldStoreIsNeitherSourceNorDestination()
+    {
+        var options = new RoutingOptions();
+        var held = new StoreInfo { Id = 1, Role = BlockRole.Storage, Tags = Checked("Box [Oer]"), MaxMass = 1000 };
+        var ore = new StoreInfo { Id = 2, Role = BlockRole.Storage, Tags = Checked("Box [Ore]"), MaxMass = 1000 };
+        var silicon = new ItemKey(Category.Ore, "Silicon Ore");
+        Assert.False(Routing.CanBeSortSource(held, options), "never emptied");
+        Assert.False(Routing.ShouldSortOut(held, silicon, options), "its ore stays");
+        Assert.False(Routing.CanBeUnloadSource(held), "not unloaded from a docked ship");
+        var destinations = Routing.Destinations(new[] { held, ore }, silicon, options, forUnload: true);
+        Assert.Equal("2", string.Join(",", destinations.Select(d => d.Id)), "never filled, not even as fallback");
+    }
+
+    public static void AlertText()
+    {
+        Assert.Equal("Box 3: unknown tag [Oer], left untouched", TagParser.UnknownAlert("Box 3 [Oer]", new[] { "Oer" }));
+        Assert.Equal("Box: unknown tags [A] [B], left untouched", TagParser.UnknownAlert("Box [A] [B]", new[] { "A", "B" }));
     }
 }
 

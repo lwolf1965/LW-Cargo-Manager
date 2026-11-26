@@ -37,7 +37,7 @@ public static class CargoSummary
     /// </summary>
     public static List<CategorySummary> Build(IEnumerable<StoreInfo> stores)
     {
-        var storage = stores.Where(s => s.Role == BlockRole.Storage && !s.Tags.Lock).ToList();
+        var storage = stores.Where(s => s.Role == BlockRole.Storage && !s.Tags.Held).ToList();
         var rows = new List<CategorySummary>();
 
         // Categories tagged directly; categories that only come from a group ([Player]) get one group row instead.
@@ -63,7 +63,7 @@ public static class CargoSummary
     }
 
     public static CategorySummary For(IEnumerable<StoreInfo> stores, Category category) =>
-        Row(Label(category), category, stores.Where(s => s.Role == BlockRole.Storage && !s.Tags.Lock && s.Tags.Accepts(category)));
+        Row(Label(category), category, stores.Where(s => s.Role == BlockRole.Storage && !s.Tags.Held && s.Tags.Accepts(category)));
 
     private static CategorySummary Row(string label, Category category, IEnumerable<StoreInfo> group)
     {

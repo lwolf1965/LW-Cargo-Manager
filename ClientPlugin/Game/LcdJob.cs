@@ -226,6 +226,7 @@ internal static class LcdJob
     private static IEnumerable<string> Problems(GridInfo grid, double now)
     {
         if (!ConnectorAdapter.Supported) yield return "Connector API unknown (fallback mode)";
+        foreach (var line in UnknownTags.For(grid)) yield return line;
         foreach (var line in ConveyorAlerts.For(grid, now)) yield return line;
     }
 

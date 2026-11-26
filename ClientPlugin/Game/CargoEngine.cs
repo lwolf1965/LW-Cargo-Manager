@@ -123,6 +123,9 @@ internal static class CargoEngine
         StatusReader.ResetWorld();
         ConveyorAlerts.ResetWorld();
         AmmoJob.ResetWorld();
+        WorldScan.ResetWorld();
+        KnownItems.ResetWorld();
+        UnknownTags.ResetWorld();
         PluginLog.Info(why + ": plugin caches reset.");
     }
 

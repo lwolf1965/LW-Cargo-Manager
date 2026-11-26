@@ -40,7 +40,7 @@ public static class Routing
     /// </summary>
     public static bool Keeps(StoreInfo store, ItemKey item, RoutingOptions options)
     {
-        if (store.Tags.Lock) return false;
+        if (store.Tags.Held) return false;
         if (store.Tags.AcceptsItem(item)) return true;
         if (store.Tags.HasAnyStorageTag) return store.Tags.Accepts(item.Category);
         return options.AutoCategories && store.ContentCategory != Category.None && store.ContentCategory == item.Category;
@@ -48,16 +48,16 @@ public static class Routing
 
     /// <summary>Kept because of an item tag ([Si]), the most specific kind of destination.</summary>
     public static bool KeepsByItemTag(StoreInfo store, ItemKey item) =>
-        !store.Tags.Lock && store.Role == BlockRole.Storage && store.Tags.AcceptsItem(item);
+        !store.Tags.Held && store.Role == BlockRole.Storage && store.Tags.AcceptsItem(item);
 
     public static bool IsTaggedDestination(StoreInfo store, RoutingOptions options) =>
-        !store.Tags.Lock && store.Role == BlockRole.Storage
+        !store.Tags.Held && store.Role == BlockRole.Storage
         && (store.Tags.HasAnyStorageTag || (options.AutoCategories && store.ContentCategory != Category.None));
 
     /// <summary>Can items be taken out of this inventory by the sorter (same grid)?</summary>
     public static bool CanBeSortSource(StoreInfo store, RoutingOptions options)
     {
-        if (store.Tags.Lock) return false;
+        if (store.Tags.Held) return false;
         return store.Role switch
         {
             BlockRole.Storage => true,
@@ -85,7 +85,7 @@ public static class Routing
     /// tidy would push it to [Ore P1] and the sorter would bring it straight back.
     /// </summary>
     public static bool CanConsolidateOut(StoreInfo source, ItemKey item) =>
-        !source.Tags.Lock && !source.Tags.NoTidy && !source.Tags.AcceptsItem(item);
+        !source.Tags.Held && !source.Tags.NoTidy && !source.Tags.AcceptsItem(item);
 
     /// <summary>Is the sorter active on a grid? Only if it has at least one destination.</summary>
     public static bool GridOptedIn(IEnumerable<StoreInfo> gridStores, RoutingOptions options) =>
@@ -101,7 +101,7 @@ public static class Routing
     /// </summary>
     public static List<StoreInfo> Destinations(IEnumerable<StoreInfo> candidates, ItemKey item, RoutingOptions options, bool forUnload, bool itemTagsOnly = false)
     {
-        var usable = candidates.Where(s => s.Role == BlockRole.Storage && !s.Tags.Lock).ToList();
+        var usable = candidates.Where(s => s.Role == BlockRole.Storage && !s.Tags.Held).ToList();
         // Overflow is only allowed when a destination for this item exists, even if it is full.
         var seeded = usable.Any(s => Keeps(s, item, options));
         var all = usable.Where(s => s.FreeMass > 0).ToList();
@@ -145,7 +145,7 @@ public static class Routing
     }
 
     public static bool CanBeUnloadSource(StoreInfo store) =>
-        !store.Tags.Lock && (store.Role == BlockRole.Storage || (store.Role == BlockRole.Producer && store.IsOutput));
+        !store.Tags.Held && (store.Role == BlockRole.Storage || (store.Role == BlockRole.Producer && store.IsOutput));
 
     /// <summary>Round-robin cursor helper.</summary>
     public static int Next(int cursor, int count) => count == 0 ? 0 : (cursor + 1) % count;

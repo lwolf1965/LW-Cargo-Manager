@@ -59,11 +59,14 @@ internal sealed class WorldScan
     /// <summary>Parsed tags per block name and default priority. BlockTags is immutable (init-only), so sharing is safe.</summary>
     private static readonly Dictionary<(string, int), BlockTags> TagCache = new();
 
+    /// <summary>A new world can bring other mods, so item tags are checked against its item list again.</summary>
+    public static void ResetWorld() => TagCache.Clear();
+
     private static BlockTags ParseCached(string name, int defaultPriority)
     {
         if (TagCache.TryGetValue((name, defaultPriority), out var tags)) return tags;
         if (TagCache.Count > 20000) TagCache.Clear(); // renames add entries; keep it bounded
-        tags = TagParser.Parse(name, defaultPriority);
+        tags = TagParser.WithItemCheck(TagParser.Parse(name, defaultPriority), KnownItems.All());
         TagCache[(name, defaultPriority)] = tags;
         return tags;
     }
